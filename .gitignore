@@ -42,3 +42,6 @@ next-env.d.ts
 
 !.env.local.example
 !.env.n8n.example
+
+# Playwright MCP output
+.playwright-mcp/

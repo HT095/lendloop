@@ -4,11 +4,13 @@ import { getCurrentUser } from "./lib/auth";
 
 /** Creates or refreshes the caller's user row after sign-in. Role is never set here. */
 export const store = mutation({
-  args: {},
-  handler: async (ctx) => {
+  // Display name from the client profile. Used only when the token has no name claim;
+  // it is a label, never used for access decisions.
+  args: { displayName: v.optional(v.string()) },
+  handler: async (ctx, { displayName }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not signed in");
-    const name = (identity.givenName ?? identity.name ?? "Neighbor").slice(0, 60);
+    const name = (identity.givenName ?? identity.name ?? displayName?.trim() ?? "").slice(0, 60) || "Neighbor";
     const existing = await getCurrentUser(ctx);
     if (existing) {
       if (existing.name !== name || existing.email !== identity.email) {

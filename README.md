@@ -23,6 +23,10 @@ npm run dev                               # http://localhost:3000
 
 **Clerk:** create an application, then in the Clerk dashboard enable the Convex integration (Integrations → Convex). This makes Clerk issue tokens with `aud: "convex"`. Use the Frontend API URL as `CLERK_JWT_ISSUER_DOMAIN`.
 
+Add two custom session claims (Sessions → Customize session token), so Convex knows whom to notify:
+`{"email": "{{user.primary_email_address}}", "given_name": "{{user.first_name}}"}`.
+With the Clerk CLI: `npx clerk config patch --json '{"session":{"claims":{"email":"{{user.primary_email_address}}","given_name":"{{user.first_name}}"}}}'`.
+
 **First admin:** sign in once, then run
 `npx convex run users:setRole '{"email":"you@example.com","role":"admin"}'`.
 This function is internal: it cannot be called from the browser.
@@ -107,6 +111,8 @@ Rules are enforced in Convex functions (`convex/lib/auth.ts`, `tools.ts`, `loans
 - Other users see a lender's first name only, never their email.
 
 ## Verified locally
+
+- In the browser with real Clerk sign-in, two users: listing a tool, the public page showing name and category only, a borrow request, approval, and the admin view.
 
 - The 11 unit tests pass (`convex-test`).
 - An end-to-end run against a local Convex backend and n8n 2.49:

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { useUser } from "@clerk/nextjs";
 import { api } from "../../convex/_generated/api";
 import Browse from "./Browse";
 import MyListings from "./MyListings";
@@ -13,11 +14,13 @@ type Tab = "browse" | "listings" | "requests" | "incoming" | "admin";
 export default function AppView() {
   const store = useMutation(api.users.store);
   const me = useQuery(api.users.me);
+  const { user } = useUser();
   const [tab, setTab] = useState<Tab>("browse");
+  const displayName = user?.firstName ?? undefined;
 
   useEffect(() => {
-    store().catch(() => {});
-  }, [store]);
+    store({ displayName }).catch(() => {});
+  }, [store, displayName]);
 
   if (!me) return <p className="text-stone-400">Loading…</p>;
 
