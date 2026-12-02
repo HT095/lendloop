@@ -1,0 +1,20 @@
+# Local n8n for LendLoop. Start with: docker compose up -d   (UI: http://localhost:5678)
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    ports:
+      - "5678:5678"
+    env_file: .env.n8n          # holds LENDLOOP_SHARED_SECRET and LENDLOOP_CONVEX_SITE_URL (not committed)
+    environment:
+      # Code nodes may use Node's crypto module for HMAC, and read the secret from env.
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - GENERIC_TIMEZONE=UTC
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+    restart: unless-stopped
+
+volumes:
+  n8n_data:

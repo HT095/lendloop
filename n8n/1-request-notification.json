@@ -1,0 +1,180 @@
+{
+  "name": "LendLoop: Request notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-event",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "name": "Loan event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "loan-event-webhook",
+      "webhookId": "lendloop-loan-event"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_SHARED_SECRET;\nif (!secret || secret.length < 32) throw new Error('LENDLOOP_SHARED_SECRET is not set');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst ts = String(headers['x-lendloop-timestamp'] || '');\nconst sig = String(headers['x-lendloop-signature'] || '');\n// Verify against the exact bytes Convex signed (raw body), not a re-serialized object.\nconst raw = item.binary && item.binary.data\n  ? Buffer.from(item.binary.data.data, 'base64').toString('utf8')\n  : JSON.stringify(item.json.body);\nconst fresh = Number.isFinite(Number(ts)) && Math.abs(Date.now() - Number(ts)) <= 5 * 60 * 1000;\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.POST./lendloop/loan-event.${raw}`).digest('hex');\nconst valid = fresh && sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));\nif (!valid) return [{ json: { valid: false } }];\n\nconst p = JSON.parse(raw);\n// Keep only the fields the message needs.\nreturn [{ json: {\n  valid: true,\n  idempotencyKey: p.idempotencyKey,\n  event: p.event,\n  toolName: p.toolName,\n  startDate: p.startDate,\n  endDate: p.endDate,\n  to: { name: p.recipient && p.recipient.name, email: p.recipient && p.recipient.email },\n} }];"
+      },
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "verify-signature"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "valid-check",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "valid?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock channel: logs the message. Swap this node for Send Email / Slack / Discord.\n// Static data remembers delivered keys, so a retried webhook does not notify twice.\nconst seen = $getWorkflowStaticData('global');\nseen.keys = seen.keys || [];\nconst n = $input.first().json;\nif (seen.keys.includes(n.idempotencyKey)) return [{ json: { ok: true, duplicate: true } }];\n\nconst lines = {\n  requested: `${n.to.name}, a neighbor asked to borrow your ${n.toolName} from ${n.startDate} to ${n.endDate}.`,\n  cancelled: `${n.to.name}, the request for your ${n.toolName} (${n.startDate} to ${n.endDate}) was withdrawn.`,\n  approved: `${n.to.name}, your request for the ${n.toolName} was approved. Pick-up from ${n.startDate}, return by ${n.endDate}.`,\n  declined: `${n.to.name}, your request for the ${n.toolName} was declined this time.`,\n  returned: `${n.to.name}, thanks for returning the ${n.toolName}.`,\n};\nconst message = lines[n.event];\nif (!message) throw new Error(`Unknown event: ${n.event}`);\nconsole.log(`[LendLoop notification] to=${n.to.email || '(no email)'} :: ${message}`);\n\nseen.keys.push(n.idempotencyKey);\nif (seen.keys.length > 1000) seen.keys = seen.keys.slice(-1000);\nreturn [{ json: { ok: true, duplicate: false } }];"
+      },
+      "name": "Send notification (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "send-notification-mock"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -100
+      ],
+      "id": "respond-200"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"invalid signature\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        100
+      ],
+      "id": "respond-401"
+    }
+  ],
+  "connections": {
+    "Loan event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Send notification (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send notification (mock)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "errorWorkflow": "LendLoopErrorWF1"
+  },
+  "pinData": {},
+  "tags": [],
+  "id": "LendLoopNotifyWF1"
+}
